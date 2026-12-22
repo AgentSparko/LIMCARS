@@ -79,9 +79,16 @@ def _reap(proc: subprocess.Popen) -> None:
         proc.stdout.close()
     except OSError:
         pass
-    if proc.poll() is None:
-        proc.kill()
-    proc.wait()
+    try:
+        if proc.poll() is None:
+            proc.kill()
+    except OSError:
+        pass
+    # A killed child can remain in D state.  Poll briefly instead of waiting
+    # forever for it; the caller must remain able to serve other requests.
+    deadline = time.monotonic() + 0.2
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
 
 
 def _feed_stdin(pipe, data: bytes) -> None:

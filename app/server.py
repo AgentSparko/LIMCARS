@@ -19,6 +19,7 @@ import gzip
 import json
 import hmac
 import logging
+import math
 import mimetypes
 import os
 import posixpath
@@ -731,14 +732,10 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def _config_patch(self) -> None:
-        try:
-            n = int(self.headers.get("Content-Length") or 0)
-            if n < 0 or n > 1_000_000:  # audit: bypassed the _body_json cap
-                return self._err(400, "bad body size")
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except (ValueError, json.JSONDecodeError):
-            return self._err(400, "bad json")
-        if not isinstance(body, dict) or not (set(body) <= self._CONFIG_ALLOWED):
+        body = self._body_json()
+        if body is None:
+            return
+        if not (set(body) <= self._CONFIG_ALLOWED):
             return self._err(400, f"only {sorted(self._CONFIG_ALLOWED)} are editable")
         # audit: keys were whitelisted, VALUES were not — pricing:"x" poisoned
         # every $ endpoint and tripped the sampler's fake engine_down path;
@@ -1133,7 +1130,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(session_tokens.today_sessions(want))
         m = re.fullmatch(r"/api/clients/?", path)
         if m:
-            win = min(86400.0, max(60.0, float((qs.get("window_s") or ["1800"])[0])))
+            raw = (qs.get("window_s") or ["1800"])[0]
+            try:
+                win = float(raw)
+            except (TypeError, ValueError):
+                return self._err(400, "window_s must be a number")
+            if not math.isfinite(win) or win <= 0:
+                return self._err(400, "window_s must be positive and finite")
+            win = min(86400.0, max(60.0, win))
             return self._json(self.app.clients.window(win))
         m = re.fullmatch(r"/api/recipes/?", path)
         if m:
@@ -1147,13 +1151,9 @@ class Handler(BaseHTTPRequestHandler):
     # ---------------- panel settings (old dash_settings.json parity) ----------------
 
     def _settings_patch(self) -> None:
-        try:
-            n = int(self.headers.get("Content-Length") or 0)
-            if n < 0 or n > 1_000_000:  # audit: bypassed the _body_json cap
-                return self._err(400, "bad body size")
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except (ValueError, json.JSONDecodeError):
-            return self._err(400, "bad json")
+        body = self._body_json()
+        if body is None:
+            return
         if not isinstance(body, dict):
             return self._err(400, "object required")
         allowed = set(self.SETTING_DEFAULTS)
@@ -1161,7 +1161,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(400, f"only {sorted(allowed)} are editable")
         for k in ("refresh_s",):
             if k in body:
-                body[k] = min(30.0, max(0.5, float(body[k])))
+                try:
+                    v = float(body[k])
+                except (TypeError, ValueError):
+                    return self._err(400, f"{k} must be a number")
+                if not math.isfinite(v):
+                    return self._err(400, f"{k} must be finite")
+                body[k] = min(30.0, max(0.5, v))
         if "stats_scope" in body and body["stats_scope"] not in ("all", "active"):
             return self._err(400, "stats_scope: all|active")
         # audit: settings must stay JSON scalars — nested values would crash

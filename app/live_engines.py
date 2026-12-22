@@ -31,7 +31,7 @@ import urllib.request
 
 import psutil
 
-from . import procs
+from . import nvsmi, procs
 
 MIN_GPU_MIB = 1024          # "over 1 GB of GPU memory" per spec
 # A containerised engine's inner process belongs to root, so the dashboard cannot
@@ -66,10 +66,11 @@ def _cmdline(pid: int) -> str:
 
 def _gpu_holders() -> dict[int, int]:
     try:
-        r = subprocess.run(
+        r = nvsmi.run(
             ["nvidia-smi", "--query-compute-apps=pid,used_memory",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=8)
+             "--format=csv,noheader,nounits"], timeout=8)
+        if r is None:
+            return {}
         out: dict[int, int] = {}
         for line in r.stdout.splitlines():
             parts = [p.strip() for p in line.split(",")]

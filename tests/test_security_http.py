@@ -281,11 +281,15 @@ def test_one_query_string_cannot_ask_for_every_sample_ever_stored():
 def test_the_ring_endpoint_refuses_garbage_instead_of_500ing(live):
     """Both ring readers used to call float()/int() on query values inline, so a browser
     extension or a scanner sending ?seconds=abc produced a traceback and a 500 instead of a 400."""
-    for path in ("/api/history?seconds=abc", "/api/history?seconds=-1", "/api/savings-history?days=x"):
+    for path in ("/api/history?seconds=abc", "/api/history?seconds=-1",
+                 "/api/savings-history?days=x", "/api/clients?window_s=abc",
+                 "/api/clients?window_s=nan"):
         code, body = _req(live, "127.0.0.1", "GET", path)
         assert code in (200, 400), f"{path} -> {code} {body!r} (expected 400, never 500)"
     code, _ = _req(live, "127.0.0.1", "GET", "/api/history?seconds=1e18")
     assert code == 200, "a huge window must be clamped, not refused"
+    code, _ = _req(live, "127.0.0.1", "POST", "/api/settings", {"refresh_s": "abc"})
+    assert code == 400, "a malformed numeric setting must be rejected, not 500"
 
 
 def test_remote_writes_are_refused_over_a_real_socket(live):

@@ -18,12 +18,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import threading
 import time
 
 import psutil  # only non-stdlib import in the whole backend
 
+from . import nvsmi
 from .rings import Ring
 from .diskwatch import DiskWatch
 from . import voice
@@ -101,12 +101,14 @@ def _nvidia_query() -> list[dict]:
     if not shutil.which("nvidia-smi"):
         return []
     try:
-        out = subprocess.run(  # noqa: S603 — fixed argv
+        out = nvsmi.run(
             ["nvidia-smi", "--query-gpu=" + _NV_FIELDS, "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=0.9).stdout
+            timeout=0.9)
+        if out is None:
+            return []
     except Exception:  # noqa: BLE001
         return []
-    return _parse_nvidia(out)
+    return _parse_nvidia(out.stdout)
 
 
 def _disk_free_bytes(path: str) -> int:
